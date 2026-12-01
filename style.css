@@ -1,0 +1,293 @@
+/* Minimal single-column project page.
+   Written from scratch; no framework, no external fonts. */
+
+:root {
+  --text: #1f2328;
+  --muted: #57606a;
+  /* DiTLoCo blue: the default seaborn blue used for DiTLoCo in the paper's plots */
+  --accent: #4c72b0;      /* text accents: authors, acronym, links */
+  --btn: #4c72b0;         /* button background (white text, contrast 4.8) */
+  --btn-hover: #3d5c8f;   /* darker hover (contrast 6.7) */
+  --line: #d8dee4;
+  --code-bg: #f6f8fa;
+  --bg: #ffffff;
+  --max-width: 860px;
+  --radius: 6px;
+  color-scheme: light;
+}
+
+/* Dark palette. Applied when the visitor picks "dark" with the theme button,
+   or when the system prefers dark and the visitor has not picked "light".
+   Buttons keep --btn / --btn-hover from light mode, so white button text stays readable. */
+:root[data-theme="dark"] {
+  --text: #e6edf3;
+  --muted: #9da7b3;
+  --accent: #8aa7d8;    /* lighter shade of the same hue for text on dark background (contrast 7.8) */
+  --line: #30363d;
+  --code-bg: #161b22;
+  --bg: #0d1117;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --text: #e6edf3;
+    --muted: #9da7b3;
+    --accent: #8aa7d8;
+    --line: #30363d;
+    --code-bg: #161b22;
+    --bg: #0d1117;
+    color-scheme: dark;
+  }
+}
+
+/* ---------- Theme switch (top right) ---------- */
+
+.theme-toggle {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.theme-toggle:hover { color: var(--accent); border-color: var(--accent); }
+.theme-toggle .icon { width: 15px; height: 15px; }
+.theme-toggle .icon[hidden] { display: none; }
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.page {
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: 56px 20px 40px;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* ---------- Header ---------- */
+
+.hero { text-align: center; margin-bottom: 40px; }
+
+.title {
+  font-size: 2rem;
+  line-height: 1.25;
+  font-weight: 600;
+  margin: 0 0 20px;
+}
+
+.authors {
+  font-size: 1.1rem;
+  margin: 0 0 6px;
+}
+.authors a { margin: 0 10px; color: var(--accent); }
+.authors a:hover { text-decoration: underline; }
+
+/* Highlighted acronym (title and abstract) */
+.accent { color: var(--accent); font-weight: 600; }
+.authors sup { font-size: 0.65em; margin-left: -8px; }
+
+.affiliations {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.92rem;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+.affiliations sup { font-size: 0.7em; margin-right: 2px; }
+
+.venue {
+  font-weight: 600;
+  margin: 0 0 22px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  background: var(--btn);
+  color: #ffffff;
+  border-radius: 3px;
+  font-size: 0.95rem;
+  font-weight: 500;
+  transition: background 0.15s;
+}
+.btn:hover {
+  background: var(--btn-hover);
+  text-decoration: none;
+}
+
+.icon {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.icon .fill { fill: currentColor; stroke: none; }
+
+/* ---------- Sections ---------- */
+
+section { margin: 0 0 44px; }
+
+h2 {
+  font-size: 1.45rem;
+  font-weight: 600;
+  margin: 0 0 14px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 26px 0 10px;
+}
+
+p { margin: 0 0 14px; }
+
+#abstract p { text-align: justify; hyphens: auto; }
+
+/* ---------- Media ---------- */
+
+figure { margin: 0 0 18px; }
+
+.media {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  background: var(--code-bg);
+}
+
+.embed {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+.embed iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: var(--radius);
+}
+
+.caption {
+  font-size: 0.9rem;
+  color: var(--muted);
+  text-align: center;
+  margin: 8px 0 0;
+}
+
+/* Plots keep a light background so they stay readable in dark mode */
+.plot { background: #ffffff; padding: 6px; }
+.stacked { margin-top: 10px; }
+
+/* Narrower centered figure for square or small plots */
+figure.narrow { max-width: 70%; margin-left: auto; margin-right: auto; }
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.grid-2.align-start { align-items: start; }
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+/* Uniform photo tiles regardless of the original aspect ratio */
+.tile {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+
+@media (max-width: 640px) {
+  .grid-2 { grid-template-columns: 1fr; }
+  .grid-3 { grid-template-columns: repeat(2, 1fr); }
+  figure.narrow { max-width: 100%; }
+  .title { font-size: 1.6rem; }
+}
+
+/* ---------- BibTeX ---------- */
+
+.bib { position: relative; }
+
+pre {
+  margin: 0;
+  padding: 16px;
+  overflow-x: auto;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+.copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.copy:hover { color: var(--accent); border-color: var(--accent); }
+
+/* ---------- Footer ---------- */
+
+.footer {
+  margin-top: 56px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-align: center;
+}
+.footer p { margin: 0 0 4px; }

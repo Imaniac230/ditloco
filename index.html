@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DiTLoCo: Online Diffusion Transformer Learns Velocity Control Dynamics with Zero Demonstrations</title>
+  <meta name="description" content="A diffusion transformer locomotion controller trained from scratch with off-policy reinforcement learning and deployed on a real skid-steered robot.">
+
+  <!-- Link-preview metadata (fill in the final URL once the page is public) -->
+  <meta property="og:title" content="DiTLoCo: Online Diffusion Transformer Learns Velocity Control Dynamics with Zero Demonstrations">
+  <meta property="og:description" content="A diffusion transformer locomotion controller trained from scratch with off-policy RL and deployed on a real skid-steered robot.">
+  <meta property="og:type" content="website">
+  <!-- <meta property="og:image" content="https://USERNAME.github.io/REPOSITORY/assets/teaser.jpg"> -->
+  <!-- <meta property="og:url" content="https://USERNAME.github.io/REPOSITORY/"> -->
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Theme switch: cycles auto -> light -> dark -->
+  <button class="theme-toggle" type="button" aria-label="Color theme: auto" title="Color theme: auto">
+    <svg class="icon" data-mode="auto" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" class="fill"/></svg>
+    <svg class="icon" data-mode="light" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>
+    <svg class="icon" data-mode="dark" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+    <span class="theme-label">Auto</span>
+  </button>
+
+  <main class="page">
+
+    <!-- ================= Header ================= -->
+    <header class="hero">
+      <h1 class="title"><span class="accent">DiTLoCo</span>: Online Diffusion Transformer Learns Velocity Control Dynamics with Zero Demonstrations</h1>
+
+      <p class="authors">
+        <a href="#">Tomas Horelican</a><sup>1,2</sup>
+        <a href="#">Ludek Zalud</a><sup>1,2</sup>
+      </p>
+
+      <p class="affiliations">
+        <span><sup>1</sup>Central European Institute of Technology, Brno University of Technology</span>
+        <span><sup>2</sup>Department of Control and Instrumentation, FEEC, Brno University of Technology</span>
+      </p>
+
+      <p class="venue">Advanced Intelligent Systems (under review)</p>
+
+      <nav class="links" aria-label="Paper links">
+        <!-- Replace "#" with real links; delete buttons you do not need.
+             Icons are simple inline SVG shapes drawn for this page (no icon library). -->
+        <a class="btn" href="#">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/><path d="M9 12h7M9 15.5h7M9 19h4.5"/></svg>
+          <span>Paper</span>
+        </a>
+        <a class="btn" href="#">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4.5h18v4H3z"/><path d="M4.5 8.5V20h15V8.5"/><path d="M9.5 12.5h5"/></svg>
+          <span>arXiv</span>
+        </a>
+        <a class="btn" href="#">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M10 9l5 3-5 3z" class="fill"/></svg>
+          <span>Video</span>
+        </a>
+        <a class="btn" href="#">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15"/></svg>
+          <span>Code</span>
+        </a>
+        <a class="btn" href="#bibtex">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h11.5a2 2 0 0 1 2 2v15H7a2 2 0 0 1-2-2z"/><path d="M5 18.5a2 2 0 0 1 2-2h11.5"/><path d="M9 7.5h6M9 11h4"/></svg>
+          <span>BibTeX</span>
+        </a>
+      </nav>
+    </header>
+
+    <!-- ================= Teaser ================= -->
+    <section class="teaser">
+      <img class="media" src="assets/teaser.jpg" alt="The four-wheeled skid-steered OrpheusXR robot on gravel terrain">
+      <!-- Replace with a teaser video when available:
+      <video class="media" autoplay muted loop playsinline poster="assets/teaser.jpg">
+        <source src="assets/teaser.mp4" type="video/mp4">
+      </video>
+      -->
+      <p class="caption">DiTLoCo controls the four independently velocity-controlled wheels of a skid-steered robot directly from base velocity goals, learned from scratch in simulation without demonstrations.</p>
+    </section>
+
+    <!-- ================= Abstract ================= -->
+    <section id="abstract">
+      <h2>Abstract</h2>
+      <p>
+        The robotics field is enjoying a rapid surge of autonomous capabilities, ranging from agile locomotion to dexterous
+        manipulation, across a wide variety of robot platform types. Advances in sequence prediction robotic transformer
+        architectures and conditional denoising diffusion policy representations have pushed the boundaries on achievable
+        contact-rich long horizon tasks. However, these implementations primarily assume an offline Imitation Learning (IL)
+        objective from a static dataset of a priori collected demonstrations. On the other hand, pure online self-exploration
+        Reinforcement Learning (RL) methods, which have already greatly expanded locomotion skills in challenging environments,
+        are yet to fully benefit from the temporal sequence denoising formulation. This work presents a novel implementation,
+        where a <span class="accent">Di</span>ffusion <span class="accent">T</span>ransformer <span class="accent">Lo</span>comotion
+        <span class="accent">Co</span>ntroller (<span class="accent">DiTLoCo</span>) is trained fully end-to-end from scratch in an off-policy
+        model-free RL setting and deployed on a real-world mobile robot. The proposed contribution demonstrates higher learning
+        stability and control reliability compared to state-of-the-art methods with single-step-action-predicting Multi-Layer
+        Perceptron (MLP) architectures. Full integration of the novel low-level controller with a high-level Robot Operating
+        System (ROS) 2 autonomous navigation framework is also demonstrated in real-world experiments.
+      </p>
+    </section>
+
+    <!-- ================= Method ================= -->
+    <section id="method">
+      <h2>Method</h2>
+      <p>
+        <!-- Replace with a short method description, and add the overview figure once it is finished. -->
+        A diffusion transformer policy predicts a sequence of independent wheel angular velocities from a history of
+        proprioceptive observations and the desired base velocity goal. It is trained fully online with off-policy
+        reinforcement learning in randomized simulation, using a horizon-tracking replay buffer that turns single-step
+        exploration experience into action sequences, and deployed zero-shot on the real robot with CPU-only inference.
+      </p>
+      <div class="grid-2 align-start">
+        <figure>
+          <img class="media" src="assets/robot_diagram.jpg" alt="Component diagram of the OrpheusXR robot">
+          <figcaption class="caption">The skid-steered OrpheusXR robot and its relevant components.</figcaption>
+        </figure>
+        <div>
+          <figure>
+            <img class="media" src="assets/sim_robot.png" alt="Simulated OrpheusXR robot">
+            <figcaption class="caption">Simulated robot in MuJoCo.</figcaption>
+          </figure>
+          <figure>
+            <img class="media" src="assets/sim_terrain.jpg" alt="Randomized terrain height field">
+            <figcaption class="caption">Randomized terrain height profile used during training.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Results ================= -->
+    <section id="results">
+      <h2>Results</h2>
+
+      <h3>Simulation: full goal velocity space</h3>
+      <figure class="narrow">
+        <img class="media plot" src="assets/sim_wheel_scatter.png" alt="Per-axle wheel velocity scatter plots in simulation">
+        <figcaption class="caption">Per-axle wheel angular velocities for four constant maximum base velocity goals. Algorithms marked with '*' are our implementations.</figcaption>
+      </figure>
+
+      <h3>Real-world goal velocity tracking</h3>
+      <figure>
+        <img class="media plot" src="assets/errors_hills.png" alt="Linear velocity tracking errors on hills">
+        <img class="media plot stacked" src="assets/errors_rotations.png" alt="Angular velocity tracking errors on flat terrains">
+        <figcaption class="caption">Steady-state tracking errors of DiTLoCo and the kinematic solution from three runs per task: hill climbing (top) and in-place rotations on different terrains (bottom).</figcaption>
+      </figure>
+      <figure>
+        <img class="media plot" src="assets/hill_sequence_profile.png" alt="Linear velocity profile of the hill sequence">
+        <figcaption class="caption">Linear base velocity profile from three runs of the hill sequence: DiTLoCo compensates for downward pull and sliding with higher wheel velocities.</figcaption>
+      </figure>
+      <figure>
+        <img class="media plot" src="assets/rotation_wheel_profiles.png" alt="Per-wheel angular velocity profiles during rotation">
+        <figcaption class="caption">Per-wheel angular velocity profiles from clockwise rotations on grass/soil: the kinematically expected wheel pattern emerges without being imposed in training.</figcaption>
+      </figure>
+
+      <h3>Terrains</h3>
+      <div class="grid-3">
+        <figure><img class="tile" src="assets/terrain_short_hill.jpg" alt="Short hill"><figcaption class="caption">Short hill</figcaption></figure>
+        <figure><img class="tile" src="assets/terrain_hill_sequence.jpg" alt="Hill sequence"><figcaption class="caption">Hill sequence</figcaption></figure>
+        <figure><img class="tile" src="assets/terrain_long_hill.jpg" alt="Long hill"><figcaption class="caption">Long hill</figcaption></figure>
+        <figure><img class="tile" src="assets/terrain_concrete.jpg" alt="Concrete"><figcaption class="caption">Concrete</figcaption></figure>
+        <figure><img class="tile" src="assets/terrain_gravel.jpg" alt="Gravel"><figcaption class="caption">Gravel</figcaption></figure>
+        <figure><img class="tile" src="assets/terrain_grass_soil.jpg" alt="Grass and soil"><figcaption class="caption">Grass/soil</figcaption></figure>
+      </div>
+
+      <h3>Combined commands on an inclined hill</h3>
+      <figure class="narrow">
+        <img class="media plot" src="assets/circles_on_hill.png" alt="Circular paths on an inclined hill">
+        <figcaption class="caption">GNSS paths for joint linear and angular commands on an inclined hill: DiTLoCo mitigates passive downhill sliding.</figcaption>
+      </figure>
+
+      <h3>Fully autonomous navigation</h3>
+      <figure>
+        <img class="media plot" src="assets/autonomy_paths.jpg" alt="Autonomous navigation paths on an orthophoto">
+        <figcaption class="caption">Paths from two autonomous point-to-point navigation runs with ROS&nbsp;2 Navigation2 and DiTLoCo as the low-level controller.</figcaption>
+      </figure>
+
+      <!-- Add experiment videos here when available, e.g.:
+      <h3>Videos</h3>
+      <div class="grid-2">
+        <figure>
+          <video class="media" controls muted playsinline preload="metadata" src="assets/hill.mp4"></video>
+          <figcaption class="caption">Hill climbing.</figcaption>
+        </figure>
+        <figure>
+          <div class="embed">
+            <iframe src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Autonomous navigation"
+                    allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+          </div>
+          <figcaption class="caption">Autonomous navigation.</figcaption>
+        </figure>
+      </div>
+      -->
+    </section>
+
+    <!-- ================= BibTeX ================= -->
+    <section id="bibtex">
+      <h2>BibTeX</h2>
+      <div class="bib">
+        <button class="copy" type="button" aria-label="Copy BibTeX">Copy</button>
+<pre><code id="bibtex-code">@article{horelican2026ditloco,
+  title   = {DiTLoCo: Online Diffusion Transformer Learns Velocity Control Dynamics with Zero Demonstrations},
+  author  = {Horelican, Tomas and Zalud, Ludek},
+  journal = {arXiv preprint arXiv:XXXX.XXXXX},
+  year    = {2026}
+}</code></pre>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p>&copy; 2026 the authors.</p>
+      <!-- Optional style credit (not required):
+      <p>Page style inspired by the <a href="https://supersglzc.github.io/projects/ddiffpg/">DDiffPG project page</a>.</p>
+      -->
+    </footer>
+
+  </main>
+
+  <script>
+    // Copy-to-clipboard for the BibTeX block
+    document.querySelector('.copy').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      const text = document.getElementById('bibtex-code').innerText;
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Copied';
+      } catch (err) {
+        button.textContent = 'Select and copy';
+      }
+      setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+    });
+
+    // Theme switch: auto (follow system) -> light -> dark -> auto ...
+    // Always starts in auto; the choice is not stored and resets on reload.
+    (() => {
+      const root = document.documentElement;
+      const toggle = document.querySelector('.theme-toggle');
+      const label = toggle.querySelector('.theme-label');
+      const order = ['auto', 'light', 'dark'];
+      const names = { auto: 'Auto', light: 'Light', dark: 'Dark' };
+
+      function apply(mode) {
+        if (mode === 'auto') delete root.dataset.theme;
+        else root.dataset.theme = mode;
+        toggle.querySelectorAll('.icon').forEach((icon) => { icon.hidden = icon.dataset.mode !== mode; });
+        label.textContent = names[mode];
+        toggle.setAttribute('aria-label', 'Color theme: ' + mode);
+        toggle.title = 'Color theme: ' + mode;
+      }
+
+      let current = 'auto';
+      apply(current);
+      toggle.addEventListener('click', () => {
+        current = order[(order.indexOf(current) + 1) % order.length];
+        apply(current);
+      });
+    })();
+  </script>
+</body>
+</html>
