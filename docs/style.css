@@ -8,6 +8,7 @@
   --accent: #4c72b0;      /* text accents: authors, acronym, links */
   --btn: #4c72b0;         /* button background (white text, contrast 4.8) */
   --btn-hover: #3d5c8f;   /* darker hover (contrast 6.7) */
+  --btn-disabled: #6e7681; /* gray for not-yet-available links (white text, contrast 4.6) */
   --line: #d8dee4;
   --code-bg: #f6f8fa;
   --bg: #ffffff;
@@ -144,6 +145,12 @@ a:hover { text-decoration: underline; }
 .btn:hover {
   background: var(--btn-hover);
   text-decoration: none;
+}
+/* Not-yet-available link: an <a> without href, so it isn't clickable. */
+.btn-disabled,
+.btn-disabled:hover {
+  background: var(--btn-disabled);
+  cursor: not-allowed;
 }
 
 .icon {
