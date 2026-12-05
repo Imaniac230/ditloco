@@ -1,0 +1,6 @@
+**/.vscode/
+**/.idea/
+**/cmake-build*
+**/vscode-build/
+
+workspace/

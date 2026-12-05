@@ -1,0 +1,21 @@
+repositories:
+  workspace/ddiffpg:
+    type: git
+    #FIXME: change once public
+    #url: https://github.com/Imaniac230/ddiffpg.git
+    url: git@github.com:Imaniac230/ddiffpg.git
+    #FIXME: change once public
+    #version: diffusion_transformer
+    version: main
+  workspace/diffusion_controller:
+    type: git
+    #FIXME: change once public
+    #url: https://github.com/Imaniac230/diffusion_controller.git
+    url: git@github.com:Imaniac230/diffusion_controller.git
+    version: master
+  workspace/agent_ros:
+    type: git
+    #FIXME: change once public
+    #url: https://github.com/Imaniac230/agent_ros.git
+    url: git@github.com:Imaniac230/agent_ros.git
+    version: master
