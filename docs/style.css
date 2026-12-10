@@ -240,15 +240,6 @@ figure.narrow { max-width: 70%; margin-left: auto; margin-right: auto; }
   gap: 12px;
 }
 
-/* Uniform photo tiles regardless of the original aspect ratio */
-.tile {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  border-radius: var(--radius);
-}
-
 @media (max-width: 640px) {
   .grid-2 { grid-template-columns: 1fr; }
   .grid-3 { grid-template-columns: repeat(2, 1fr); }

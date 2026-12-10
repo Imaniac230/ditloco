@@ -72,11 +72,9 @@
 
     <!-- ================= Teaser ================= -->
     <section class="teaser">
-      <img class="media" src="assets/teaser.jpg" alt="The four-wheeled skid-steered OrpheusXR robot on gravel terrain">
-      <!-- Replace with a teaser video when available:
-      <video class="media" autoplay muted loop playsinline poster="assets/teaser.jpg">
-        <source src="assets/teaser.mp4" type="video/mp4">
-      </video>
+      <img class="media" src="assets/placeholder.svg" alt="Teaser placeholder">
+      <!-- Replace the image above with the teaser video when available:
+      <video class="media" autoplay muted loop playsinline src="assets/teaser.mp4"></video>
       -->
       <p class="caption">DiTLoCo controls the four independently velocity-controlled wheels of a skid-steered robot directly from base velocity goals, learned from scratch in simulation without demonstrations.</p>
     </section>
@@ -101,6 +99,49 @@
       </p>
     </section>
 
+    <!-- ================= Videos ================= -->
+    <section id="videos">
+      <h2>Videos</h2>
+      <p>
+        Real-world runs of DiTLoCo. The panel below each video shows the recorded velocity profile of the run, with the
+        current playback time marked by the red line.
+      </p>
+      <div class="grid-3">
+        <figure>
+          <video class="media" controls muted playsinline preload="metadata" src="assets/difficult_hill_dtdiffpg5xg_video_overlay_web.mp4"></video>
+          <figcaption class="caption">Difficult hill, forward.</figcaption>
+        </figure>
+        <figure>
+          <video class="media" controls muted playsinline preload="metadata" src="assets/hill_sideways_backward_dtdiffpg5xg_video_overlay_web.mp4"></video>
+          <figcaption class="caption">Sideways hill, backward.</figcaption>
+        </figure>
+        <figure>
+          <video class="media" controls muted playsinline preload="metadata" src="assets/hill_sideways_down_dtdiffpg5xg_video_overlay_web.mp4"></video>
+          <figcaption class="caption">Sideways hill, forward down.</figcaption>
+        </figure>
+      </div>
+      <div class="grid-2">
+        <figure>
+          <video class="media" controls muted playsinline preload="metadata" src="assets/gravel_cw_video_overlay_web.mp4"></video>
+          <figcaption class="caption">Clockwise rotation on gravel.</figcaption>
+        </figure>
+        <figure>
+          <video class="media" controls muted playsinline preload="metadata" src="assets/small_grass_ccw_video_overlay_web.mp4"></video>
+          <figcaption class="caption">Counter-clockwise rotation on grass/soil.</figcaption>
+        </figure>
+      </div>
+      <div class="grid-2">
+        <figure>
+          <video class="media" controls muted playsinline preload="metadata" src="assets/circle_inclined_cw_dtdiffpg5xg_video_overlay_web.mp4"></video>
+          <figcaption class="caption">Clockwise circles on an inclined hill, forward.</figcaption>
+        </figure>
+        <figure>
+          <video class="media" controls muted playsinline preload="metadata" src="assets/circle_inclined_backward_cw_dtdiffpg5xg_video_overlay_web.mp4"></video>
+          <figcaption class="caption">Clockwise circles on an inclined hill, backward.</figcaption>
+        </figure>
+      </div>
+    </section>
+
     <!-- ================= Method ================= -->
     <section id="method">
       <h2>Method</h2>
@@ -111,87 +152,60 @@
         reinforcement learning in randomized simulation, using a horizon-tracking replay buffer that turns single-step
         exploration experience into action sequences, and deployed zero-shot on the real robot with CPU-only inference.
       </p>
-      <div class="grid-2 align-start">
-        <figure>
-          <img class="media" src="assets/robot_diagram.jpg" alt="Component diagram of the OrpheusXR robot">
-          <figcaption class="caption">The skid-steered OrpheusXR robot and its relevant components.</figcaption>
-        </figure>
-        <div>
-          <figure>
-            <img class="media" src="assets/sim_robot.png" alt="Simulated OrpheusXR robot">
-            <figcaption class="caption">Simulated robot in MuJoCo.</figcaption>
-          </figure>
-          <figure>
-            <img class="media" src="assets/sim_terrain.jpg" alt="Randomized terrain height field">
-            <figcaption class="caption">Randomized terrain height profile used during training.</figcaption>
-          </figure>
-        </div>
-      </div>
+      <!-- Replace placeholder.svg with the overview diagrams (SVG for vector drawings, PNG/JPEG if they contain photos or renders). -->
+      <figure>
+        <img class="media plot" src="assets/placeholder.svg" alt="Training overview diagram">
+        <figcaption class="caption">Training overview.</figcaption>
+      </figure>
+      <figure>
+        <img class="media plot" src="assets/placeholder.svg" alt="Deployment overview diagram">
+        <figcaption class="caption">Deployment overview.</figcaption>
+      </figure>
     </section>
 
     <!-- ================= Results ================= -->
     <section id="results">
       <h2>Results</h2>
 
-      <h3>Simulation: full goal velocity space</h3>
-      <figure class="narrow">
-        <img class="media plot" src="assets/sim_wheel_scatter.png" alt="Per-axle wheel velocity scatter plots in simulation">
-        <figcaption class="caption">Per-axle wheel angular velocities for four constant maximum base velocity goals. Algorithms marked with '*' are our implementations.</figcaption>
+      <h3>Simulation: training progress</h3>
+      <figure>
+        <div class="grid-3">
+          <img class="media plot" src="assets/eval_map_0_cropped.png" alt="Achieved base velocities at the start of training">
+          <img class="media plot" src="assets/eval_map_5_cropped.png" alt="Achieved base velocities, training stage 2">
+          <img class="media plot" src="assets/eval_map_10_cropped.png" alt="Achieved base velocities, training stage 3">
+          <img class="media plot" src="assets/eval_map_15_cropped.png" alt="Achieved base velocities, training stage 4">
+          <img class="media plot" src="assets/eval_map_20_cropped.png" alt="Achieved base velocities, training stage 5">
+          <img class="media plot" src="assets/eval_map_29_cropped.png" alt="Achieved base velocities at the end of training">
+        </div>
+        <figcaption class="caption">Achieved base velocities (gray) from rollouts in 20 evaluation environments at six stages of one training run: they gradually cluster around the randomly sampled goals (blue ellipses mark the goal success tolerance).</figcaption>
       </figure>
 
       <h3>Real-world goal velocity tracking</h3>
       <figure>
-        <img class="media plot" src="assets/errors_hills.png" alt="Linear velocity tracking errors on hills">
-        <img class="media plot stacked" src="assets/errors_rotations.png" alt="Angular velocity tracking errors on flat terrains">
+        <img class="media plot" src="assets/hills_up_stats_cropped.svg" alt="Linear velocity tracking errors on hills">
+        <img class="media plot stacked" src="assets/rotations_stats_cropped.svg" alt="Angular velocity tracking errors on flat terrains">
         <figcaption class="caption">Steady-state tracking errors of DiTLoCo and the kinematic solution from three runs per task: hill climbing (top) and in-place rotations on different terrains (bottom).</figcaption>
       </figure>
       <figure>
-        <img class="media plot" src="assets/hill_sequence_profile.png" alt="Linear velocity profile of the hill sequence">
+        <img class="media plot" src="assets/hills1_hill_sequence_forward_cropped.svg" alt="Linear velocity profile of the hill sequence">
         <figcaption class="caption">Linear base velocity profile from three runs of the hill sequence: DiTLoCo compensates for downward pull and sliding with higher wheel velocities.</figcaption>
       </figure>
       <figure>
-        <img class="media plot" src="assets/rotation_wheel_profiles.png" alt="Per-wheel angular velocity profiles during rotation">
+        <img class="media plot" src="assets/rotations_small_grass_cw_wheels1_cropped.svg" alt="Per-wheel angular velocity profiles during rotation">
         <figcaption class="caption">Per-wheel angular velocity profiles from clockwise rotations on grass/soil: the kinematically expected wheel pattern emerges without being imposed in training.</figcaption>
       </figure>
 
-      <h3>Terrains</h3>
-      <div class="grid-3">
-        <figure><img class="tile" src="assets/terrain_short_hill.jpg" alt="Short hill"><figcaption class="caption">Short hill</figcaption></figure>
-        <figure><img class="tile" src="assets/terrain_hill_sequence.jpg" alt="Hill sequence"><figcaption class="caption">Hill sequence</figcaption></figure>
-        <figure><img class="tile" src="assets/terrain_long_hill.jpg" alt="Long hill"><figcaption class="caption">Long hill</figcaption></figure>
-        <figure><img class="tile" src="assets/terrain_concrete.jpg" alt="Concrete"><figcaption class="caption">Concrete</figcaption></figure>
-        <figure><img class="tile" src="assets/terrain_gravel.jpg" alt="Gravel"><figcaption class="caption">Gravel</figcaption></figure>
-        <figure><img class="tile" src="assets/terrain_grass_soil.jpg" alt="Grass and soil"><figcaption class="caption">Grass/soil</figcaption></figure>
-      </div>
-
       <h3>Combined commands on an inclined hill</h3>
       <figure class="narrow">
-        <img class="media plot" src="assets/circles_on_hill.png" alt="Circular paths on an inclined hill">
+        <img class="media plot" src="assets/circles_gps1.svg" alt="Circular paths on an inclined hill">
         <figcaption class="caption">GNSS paths for joint linear and angular commands on an inclined hill: DiTLoCo mitigates passive downhill sliding.</figcaption>
       </figure>
 
       <h3>Fully autonomous navigation</h3>
       <figure>
-        <img class="media plot" src="assets/autonomy_paths.jpg" alt="Autonomous navigation paths on an orthophoto">
+        <img class="media plot" src="assets/autonomy_gps1.png" alt="Autonomous navigation paths on an orthophoto">
         <figcaption class="caption">Paths from two autonomous point-to-point navigation runs with ROS&nbsp;2 Navigation2 and DiTLoCo as the low-level controller.</figcaption>
       </figure>
-
-      <!-- Add experiment videos here when available, e.g.:
-      <h3>Videos</h3>
-      <div class="grid-2">
-        <figure>
-          <video class="media" controls muted playsinline preload="metadata" src="assets/hill.mp4"></video>
-          <figcaption class="caption">Hill climbing.</figcaption>
-        </figure>
-        <figure>
-          <div class="embed">
-            <iframe src="https://www.youtube-nocookie.com/embed/VIDEO_ID" title="Autonomous navigation"
-                    allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-          </div>
-          <figcaption class="caption">Autonomous navigation.</figcaption>
-        </figure>
-      </div>
-      -->
     </section>
 
     <!-- ================= BibTeX ================= -->
