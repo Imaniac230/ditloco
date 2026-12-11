@@ -14,6 +14,8 @@
   <!-- <meta property="og:url" content="https://USERNAME.github.io/REPOSITORY/"> -->
 
   <link rel="stylesheet" href="style.css">
+  <!-- Apply the stored theme choice before the page is drawn -->
+  <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
 <body>
   <!-- Theme switch: cycles auto -> light -> dark -->
@@ -244,7 +246,7 @@
     });
 
     // Theme switch: auto (follow system) -> light -> dark -> auto ...
-    // Always starts in auto; the choice is not stored and resets on reload.
+    // The choice is stored in the browser and restored by the script in <head>.
     (() => {
       const root = document.documentElement;
       const toggle = document.querySelector('.theme-toggle');
@@ -261,11 +263,12 @@
         toggle.title = 'Color theme: ' + mode;
       }
 
-      let current = 'auto';
+      let current = root.dataset.theme || 'auto';
       apply(current);
       toggle.addEventListener('click', () => {
         current = order[(order.indexOf(current) + 1) % order.length];
         apply(current);
+        try { localStorage.setItem('theme', current); } catch (e) {}
       });
     })();
   </script>
