@@ -1,5 +1,6 @@
 import argparse
 import glob
+import itertools
 import os
 import re
 import subprocess
@@ -9,6 +10,7 @@ import cv2
 import numpy as np
 import pandas as pd
 from loguru import logger
+from PIL import Image, ImageDraw, ImageFont
 
 
 def find_inputs(args, subfolder):
@@ -234,6 +236,56 @@ def resolve_offset(video, csv, offset, t_range):
     return offset
 
 
+def start_encoder(
+    out,
+    size,
+    fps,
+    audio_video=None,
+    start=0.0,
+    duration=None,
+    video_quality_crf=20,
+    encoder_preset="medium",
+    audio_bitrate="128k",
+):
+    """An ffmpeg process that encodes the raw BGR frames written to its stdin
+    as H.264, with the audio of audio_video between start and start +
+    duration (s) if given."""
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgr24",
+        "-s",
+        f"{size[0]}x{size[1]}",
+        "-r",
+        f"{fps}",
+        "-i",
+        "-",
+    ]
+    if audio_video is not None:
+        cmd += ["-ss", f"{start}", "-t", f"{duration}", "-i", audio_video]
+        cmd += ["-map", "0:v", "-map", "1:a?", "-c:a", "aac", "-b:a", audio_bitrate]
+        cmd += ["-shortest"]
+    cmd += [
+        "-c:v",
+        "libx264",
+        "-crf",
+        str(video_quality_crf),
+        "-preset",
+        encoder_preset,
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        out,
+    ]
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE)
+
+
 def write_video(
     video,
     out,
@@ -253,50 +305,16 @@ def write_video(
     if end <= start:
         logger.error(f"empty interval {start}-{end} s (video length {length:.2f} s)")
         sys.exit(1)
-    proc = subprocess.Popen(
-        [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "bgr24",
-            "-s",
-            f"{size[0]}x{size[1]}",
-            "-r",
-            f"{fps}",
-            "-i",
-            "-",
-            "-ss",
-            f"{start}",
-            "-t",
-            f"{end - start}",
-            "-i",
-            video,
-            "-map",
-            "0:v",
-            "-map",
-            "1:a?",
-            "-c:v",
-            "libx264",
-            "-crf",
-            str(video_quality_crf),
-            "-preset",
-            encoder_preset,
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            audio_bitrate,
-            "-shortest",
-            "-movflags",
-            "+faststart",
-            out,
-        ],
-        stdin=subprocess.PIPE,
+    proc = start_encoder(
+        out,
+        size,
+        fps,
+        video,
+        start,
+        end - start,
+        video_quality_crf,
+        encoder_preset,
+        audio_bitrate,
     )
     cap = cv2.VideoCapture(video)
     i = 0
@@ -315,6 +333,29 @@ def write_video(
     logger.info(f"written: {out}")
 
 
+def render_pdf(pdf, width):
+    """The first page of a PDF rendered as a BGR image width pixels wide."""
+    stem = os.path.join("/tmp", f"slop_render_{os.getpid()}")
+    subprocess.run(
+        [
+            "pdftoppm",
+            "-png",
+            "-singlefile",
+            "-scale-to-x",
+            str(width),
+            "-scale-to-y",
+            "-1",
+            pdf,
+            stem,
+        ],
+        check=True,
+        stderr=subprocess.DEVNULL,
+    )
+    image = cv2.imread(stem + ".png")
+    os.remove(stem + ".png")
+    return image
+
+
 def load_plot(plot_path, W):
     """The plot image rendered W pixels wide, its axes boxes, the time axis
     x = tx0 + tscale * t (image pixels) and the plot's time range."""
@@ -328,24 +369,8 @@ def load_plot(plot_path, W):
     # margins cropped; the second pass enlarges the rendering by the share
     # of the cropped margins.
     width = W
-    stem = os.path.join("/tmp", f"overlay_plot_{os.getpid()}")
     for _ in range(2):
-        subprocess.run(
-            [
-                "pdftoppm",
-                "-png",
-                "-singlefile",
-                "-scale-to-x",
-                str(width),
-                "-scale-to-y",
-                "-1",
-                plot_path,
-                stem,
-            ],
-            check=True,
-        )
-        plot = cv2.imread(stem + ".png")
-        os.remove(stem + ".png")
+        plot = render_pdf(plot_path, width)
         ys, xs = np.where(plot.min(axis=2) < page_margin_min_gray)
         plot = plot[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
         crop_x, render_w = xs.min(), width
@@ -503,6 +528,445 @@ def overlay_video(video, csv, plot_path, offset, out):
     write_video(video, out, canvas.shape[1::-1], compose)
 
 
+def smooth_path(points, iterations=3):
+    """Chaikin corner cutting: a smooth curve through a coarse polyline."""
+    path = np.asarray(points, np.float32)
+    for _ in range(iterations):
+        a, b = path[:-1], path[1:]
+        cut = np.empty((2 * len(a), 2), np.float32)
+        cut[0::2], cut[1::2] = 0.75 * a + 0.25 * b, 0.25 * a + 0.75 * b
+        path = np.vstack([path[:1], cut, path[-1:]])
+    return path
+
+
+def partial_path(path, progress):
+    """The leading part of a path covering a share progress of its length."""
+    steps = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    lengths = np.concatenate([[0.0], np.cumsum(steps)])
+    reach = progress * lengths[-1]
+    k = int(np.searchsorted(lengths, reach, side="right"))
+    if k >= len(path):
+        return path
+    share = (reach - lengths[k - 1]) / max(steps[k - 1], 1e-9)
+    head = path[k - 1] + share * (path[k] - path[k - 1])
+    return np.vstack([path[:k], head])
+
+
+def caption_panel(size, title, text, title_bgr):
+    """A white caption panel with a colored bold title and wrapped text."""
+    margin_px = 48
+    title_font_px = 42
+    text_font_px = 31
+    line_spacing = 1.3
+    text_rgb = (45, 45, 45)
+    regular_font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    bold_font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+    panel = Image.new("RGB", size, (255, 255, 255))
+    draw = ImageDraw.Draw(panel)
+    title_font = ImageFont.truetype(bold_font, title_font_px)
+    text_font = ImageFont.truetype(regular_font, text_font_px)
+    draw.text((margin_px, 0), title, font=title_font, fill=title_bgr[::-1])
+    lines, line = [], ""
+    for word in text.split():
+        trial = f"{line} {word}".strip()
+        if draw.textlength(trial, font=text_font) > size[0] - 2 * margin_px:
+            lines.append(line)
+            trial = word
+        line = trial
+    lines.append(line)
+    y = title_font_px * line_spacing
+    for line in lines:
+        draw.text((margin_px, y), line, font=text_font, fill=text_rgb)
+        y += text_font_px * line_spacing
+    return cv2.cvtColor(np.asarray(panel), cv2.COLOR_RGB2BGR)
+
+
+def flow_group(*paths, cells=(), duration_s=None):
+    """One data flow group of a teaser step: paths drawn together and cells
+    (x0, y0, x1, y1) filled together, over duration_s (default: the
+    teaser's flow group duration)."""
+    return {"paths": list(paths), "cells": list(cells), "duration_s": duration_s}
+
+
+def teaser_steps():
+    """The teaser steps: diagram, highlighted boxes, data flow groups (shown
+    one after another), caption title and text, and color. Coordinates are
+    pixels of the diagram rendered reference_width_px wide."""
+    orange_bgr = (40, 90, 240)
+    green_bgr = (95, 175, 60)
+    blue_bgr = (220, 150, 50)
+    nav_orange_bgr = (40, 140, 245)
+    purple_bgr = (250, 80, 125)
+
+    robot_to_inputs = [(195, 545), (190, 470), (215, 425), (262, 419)]
+    repeat_group_s = 0.6
+    history_cells = [(446, 574, 522, 650), (522, 574, 600, 650), (600, 574, 677, 650)]
+    executed_cells = [(600, 865, 677, 941), (677, 865, 753, 941), (753, 865, 831, 941)]
+    horizon_row_cells = [
+        (x0, 327, x1, 400)
+        for x0, x1 in itertools.pairwise((609, 687, 765, 842, 920, 997, 1075))
+    ]
+
+    inputs_to_history = [(540, 385), (590, 395), (630, 440), (638, 572)]
+    history_to_policy = [(910, 609), (990, 612), (1045, 640), (1060, 682)]
+    policy_to_actions = [(1058, 795), (1050, 860), (990, 900), (915, 905)]
+    actions_to_wheels = [(628, 955), (620, 1010), (595, 1040), (562, 1048)]
+    wheels_to_robot = [(235, 1050), (190, 1040), (170, 1010), (168, 985)]
+    steps_to_buffer = [(713, 495), (720, 450), (770, 430), (832, 425)]
+    buffer_to_batch = [(1095, 263), (1195, 263)]
+    modes_to_transitions = []
+    transitions_to_q = []
+    q_to_targets = []
+    for mode_y, q_y, (y0, y1), (t0, t1) in [
+        (140, 135, (95, 185), (92, 178)),
+        (357, 342, (302, 395), (300, 388)),
+    ]:
+        for y, t in [(y0, t0), (y1, t1)]:
+            modes_to_transitions.append(
+                [(1960, mode_y), (1990, (mode_y + y) / 2), (2010, y)]
+            )
+            transitions_to_q.append([(2262, y), (2300, (y + q_y) / 2), (2318, q_y)])
+            q_to_targets.append([(2368, q_y), (2400, (q_y + t) / 2), (2430, t)])
+    updates_to_reconstruction = [(1888, 492), (1888, 545)]
+    chained_trajectory_edges_x = (1254, 1330, 1405, 1483, 1559, 1637, 1712, 1790, 1865)
+    chained_trajectory_cells = [
+        (x0, 151, x1, 227) for x0, x1 in itertools.pairwise(chained_trajectory_edges_x)
+    ]
+    reconstruction_edges_x = (2060, 2136, 2213, 2289, 2365, 2442, 2518)
+    first_horizon_cells = [
+        (x0, 712, x1, 787) for x0, x1 in itertools.pairwise(reconstruction_edges_x)
+    ]
+    second_horizon_cells = [
+        (x0, 842, x1, 920) for x0, x1 in itertools.pairwise(reconstruction_edges_x[:3])
+    ]
+    padding_arrows = [
+        [(2254, 597), (2479, 597)],
+        [(2181, 849), (2479, 849)],
+        [(2335, 1055), (2479, 1055)],
+    ]
+    reconstruction_to_batch = [(2030, 850), (2005, 880), (1995, 920), (1990, 950)]
+    batch_to_policy = [(1583, 830), (1583, 760), (1583, 745), (1568, 745), (1130, 745)]
+
+    goal_to_planner = [(712, 55), (585, 55)]
+    planner_to_behavior = [(377, 52), (260, 52), (205, 75), (192, 125)]
+    costmaps_to_planner = [(655, 208), (648, 170), (600, 158), (500, 150), (482, 120)]
+    behavior_to_mppi = [(190, 440), (205, 495), (260, 514), (378, 514)]
+    costmaps_to_mppi = [(657, 352), (650, 395), (560, 405), (475, 415), (462, 455)]
+    pose_to_mppi = [(461, 665), (461, 575)]
+    mppi_to_goals = [(545, 514), (650, 514)]
+    goals_to_ditloco = [(1048, 514), (1155, 514)]
+    proprioception_to_ditloco = [(1277, 665), (1277, 575)]
+    ditloco_to_wheels = [(1400, 514), (1505, 514)]
+    wheels_to_pids = [
+        [(1945, 514), (2010, 490), (2040, 420), (2095, 378)],
+        [(1945, 514), (2060, 480), (2178, 446), (2305, 395), (2380, 380)],
+        [(1945, 514), (2010, 540), (2040, 610), (2095, 700)],
+        [(1945, 514), (2060, 545), (2178, 573), (2305, 665), (2380, 700)],
+    ]
+    robot_feedback = [
+        [
+            (2316, 865),
+            (2316, 890),
+            (2316, 902),
+            (2300, 902),
+            (1293, 902),
+            (1277, 902),
+            (1277, 890),
+            (1277, 796),
+        ],
+        [
+            (2316, 865),
+            (2316, 890),
+            (2316, 902),
+            (2300, 902),
+            (476, 902),
+            (460, 902),
+            (460, 890),
+            (460, 778),
+        ],
+    ]
+
+    return [
+        {
+            "diagram": "training",
+            "boxes": None,
+            "flows": [],
+            "title": "DiTLoCo",
+            "text": "A diffusion transformer locomotion controller, trained online "
+            "with off-policy RL from scratch, without any demonstrations.",
+            "color": purple_bgr,
+        },
+        {
+            "diagram": "training",
+            "boxes": [(0, 25, 1140, 1105)],
+            "flows": [
+                # First prediction: the new observation is appended to the
+                # history, the whole history conditions the prediction, and
+                # the first F predicted actions are executed and stored.
+                flow_group(robot_to_inputs),
+                flow_group(inputs_to_history, cells=history_cells[-1:]),
+                flow_group(cells=history_cells),
+                flow_group(history_to_policy),
+                flow_group(policy_to_actions),
+                flow_group(cells=executed_cells),
+                flow_group(actions_to_wheels),
+                flow_group(wheels_to_robot),
+                flow_group(steps_to_buffer, cells=horizon_row_cells[:3]),
+                # Second prediction completes the horizon of P steps.
+                *[
+                    flow_group(path, duration_s=repeat_group_s)
+                    for path in [
+                        robot_to_inputs,
+                        inputs_to_history,
+                        history_to_policy,
+                        policy_to_actions,
+                        actions_to_wheels,
+                        wheels_to_robot,
+                    ]
+                ],
+                flow_group(
+                    steps_to_buffer,
+                    cells=horizon_row_cells[3:],
+                    duration_s=repeat_group_s,
+                ),
+            ],
+            "title": "1 · Sequence predictions",
+            "text": "Each new observation is appended to the history of H "
+            "observations, from which the policy predicts P actions and executes "
+            "the next F. After P/F predictions, the P executed steps form one "
+            "tracked horizon in the replay buffer.",
+            "color": orange_bgr,
+        },
+        {
+            "diagram": "training",
+            "boxes": [(1200, 0, 2576, 487)],
+            "flows": [
+                flow_group(buffer_to_batch),
+                flow_group(*modes_to_transitions),
+                flow_group(*transitions_to_q),
+                flow_group(*q_to_targets),
+            ],
+            "title": "2 · Mode-specific target action updates",
+            "text": "Successful trajectories are clustered into behavior modes. "
+            "Their Q-functions are updated on single-step transitions and "
+            "improve the target actions.",
+            "color": green_bgr,
+        },
+        {
+            "diagram": "training",
+            "boxes": [
+                (1200, 500, 2576, 1196),
+                (980, 680, 1140, 810),
+                (1235, 140, 1885, 238),
+            ],
+            "flows": [
+                flow_group(updates_to_reconstruction),
+                # The trajectory chaining horizons 7 and 8 is split into two
+                # independent horizons.
+                flow_group(cells=chained_trajectory_cells[:6] + first_horizon_cells),
+                flow_group(cells=chained_trajectory_cells[6:] + second_horizon_cells),
+                flow_group(*padding_arrows),
+                flow_group(reconstruction_to_batch),
+                flow_group(batch_to_policy),
+            ],
+            "title": "3 · Horizon reconstruction",
+            "text": "Causal horizons are rebuilt with the updated target actions: "
+            "trajectories chaining several horizons are split by their IDs, and "
+            "incomplete horizons are padded with the last value. They train the "
+            "policy with a behavior cloning loss.",
+            "color": blue_bgr,
+        },
+        {
+            "diagram": "deployment",
+            "boxes": [(0, 0, 990, 440), (0, 440, 600, 780)],
+            "flows": [
+                flow_group(goal_to_planner),
+                flow_group(planner_to_behavior, costmaps_to_planner),
+                flow_group(behavior_to_mppi, costmaps_to_mppi, pose_to_mppi),
+            ],
+            "title": "Deployment · Navigation",
+            "text": "Navigation2 plans a global path to the goal pose with Theta*, "
+            "and MPPI generates local base velocity goals.",
+            "color": nav_orange_bgr,
+        },
+        {
+            "diagram": "deployment",
+            "boxes": [(600, 455, 1950, 790), (1950, 150, 2576, 870)],
+            "flows": [
+                flow_group(mppi_to_goals),
+                flow_group(goals_to_ditloco, proprioception_to_ditloco),
+                flow_group(ditloco_to_wheels),
+                flow_group(*wheels_to_pids),
+            ],
+            "title": "Deployment · DiTLoCo",
+            "text": "DiTLoCo turns the base velocity goals and proprioception into "
+            "wheel velocity sequences for the four wheel PID speed loops.",
+            "color": purple_bgr,
+        },
+        {
+            "diagram": "deployment",
+            "boxes": None,
+            "flows": [flow_group(*robot_feedback)],
+            "title": "Deployment · Real robot",
+            "text": "Trained only in simulation and deployed zero-shot, with "
+            "CPU-only inference on the robot.",
+            "color": purple_bgr,
+        },
+    ]
+
+
+def teaser_video(training_pdf, deployment_pdf, out):
+    """--teaser: write a teaser video that walks through the training and
+    deployment diagrams step by step. Each step highlights its part of the
+    diagram, draws its data flow as growing lines with a moving dot and
+    explains it in a caption below."""
+    frame_size = (1920, 1080)
+    fps = 30
+    margin_px = 48
+    caption_height_px = 200
+    reference_width_px = 2576
+    dimmed_share_of_white = 0.8
+    box_edge_blur_px = 41
+    transition_s = 0.6
+    flow_group_s = 1.3
+    step_hold_s = 1.8
+    overview_hold_s = 3.0
+    flow_width_px = 5
+    flow_line_opacity = 0.85
+    dot_radius_px = 12
+    dot_rim_px = 4
+    cell_fill_opacity = 0.45
+    video_quality_crf = 22
+
+    W, H = frame_size
+    area_w, area_h = W - 2 * margin_px, H - caption_height_px - 2 * margin_px
+
+    # Each diagram rendered to fit the area above the caption, centered.
+    diagrams = {}
+    for name, pdf in [("training", training_pdf), ("deployment", deployment_pdf)]:
+        aspect = render_pdf(pdf, 100).shape[0] / 100
+        width = min(area_w, round(area_h / aspect))
+        image = render_pdf(pdf, width)
+        canvas = np.full((H, W, 3), 255, np.uint8)
+        x0 = (W - image.shape[1]) // 2
+        y0 = margin_px + (area_h - image.shape[0]) // 2
+        canvas[y0 : y0 + image.shape[0], x0 : x0 + image.shape[1]] = image
+        dimmed = canvas * (1 - dimmed_share_of_white) + 255 * dimmed_share_of_white
+        scale = image.shape[1] / reference_width_px
+        diagrams[name] = (canvas.astype(np.float32), dimmed, x0, y0, scale)
+
+    def to_frame(name, points):
+        _, _, x0, y0, scale = diagrams[name]
+        return smooth_path([(x0 + x * scale, y0 + y * scale) for x, y in points])
+
+    def cell_to_frame(name, cell):
+        _, _, x0, y0, scale = diagrams[name]
+        cx0, cy0, cx1, cy1 = cell
+        return [
+            round(v)
+            for v in (
+                x0 + cx0 * scale,
+                y0 + cy0 * scale,
+                x0 + cx1 * scale,
+                y0 + cy1 * scale,
+            )
+        ]
+
+    def highlight(name, boxes):
+        mask = np.zeros((H, W), np.float32)
+        if boxes is None:
+            mask[:] = 1
+        for bx0, by0, bx1, by1 in boxes or []:
+            (ax, ay), (bx, by) = (
+                to_frame(name, [(bx0, by0)])[0],
+                to_frame(name, [(bx1, by1)])[0],
+            )
+            mask[int(ay) : int(by), int(ax) : int(bx)] = 1
+        mask = cv2.GaussianBlur(mask, (box_edge_blur_px, box_edge_blur_px), 0)
+        return mask[..., None]
+
+    steps = teaser_steps()
+    for step in steps:
+        step["mask"] = highlight(step["diagram"], step["boxes"])
+        start = transition_s
+        for group in step["flows"]:
+            group["paths"] = [to_frame(step["diagram"], p) for p in group["paths"]]
+            group["cells"] = [cell_to_frame(step["diagram"], c) for c in group["cells"]]
+            group["duration_s"] = group["duration_s"] or flow_group_s
+            group["start_s"], start = start, start + group["duration_s"]
+        step["caption"] = caption_panel(
+            (W, caption_height_px), step["title"], step["text"], step["color"]
+        ).astype(np.float32)
+        hold = step_hold_s if step["flows"] else overview_hold_s
+        step["duration"] = start + hold
+
+    def draw_step(step, t, mask):
+        bright, dimmed = diagrams[step["diagram"]][:2]
+        frame = dimmed * (1 - mask) + bright * mask
+        frame[H - caption_height_px - margin_px // 2 : H - margin_px // 2] = step[
+            "caption"
+        ]
+        progresses = [
+            np.clip((t - g["start_s"]) / g["duration_s"], 0, 1) for g in step["flows"]
+        ]
+        for group, progress in zip(step["flows"], progresses):
+            for cx0, cy0, cx1, cy1 in group["cells"]:
+                opacity = cell_fill_opacity * progress
+                frame[cy0:cy1, cx0:cx1] = (
+                    frame[cy0:cy1, cx0:cx1] * (1 - opacity)
+                    + np.array(step["color"], np.float32) * opacity
+                )
+        frame = frame.astype(np.uint8)
+        lines, dots = frame.copy(), []
+        for group, progress in zip(step["flows"], progresses):
+            if progress <= 0:
+                continue
+            for path in group["paths"]:
+                drawn = partial_path(path, progress)
+                cv2.polylines(
+                    lines,
+                    [np.round(drawn).astype(np.int32)],
+                    False,
+                    step["color"],
+                    flow_width_px,
+                    cv2.LINE_AA,
+                )
+                if progress < 1:
+                    dots.append(tuple(np.round(drawn[-1]).astype(int)))
+        frame = cv2.addWeighted(
+            lines, flow_line_opacity, frame, 1 - flow_line_opacity, 0
+        )
+        for dot in dots:
+            cv2.circle(
+                frame, dot, dot_radius_px + dot_rim_px, (255, 255, 255), -1, cv2.LINE_AA
+            )
+            cv2.circle(frame, dot, dot_radius_px, step["color"], -1, cv2.LINE_AA)
+        return frame
+
+    proc = start_encoder(out, frame_size, fps, video_quality_crf=video_quality_crf)
+    previous = None
+    for step in steps:
+        for i in range(round(step["duration"] * fps)):
+            t = i / fps
+            fade = min(1.0, t / transition_s)
+            mask = step["mask"]
+            same_diagram = (
+                previous is not None and previous["diagram"] == step["diagram"]
+            )
+            if same_diagram and fade < 1:
+                mask = previous["mask"] * (1 - fade) + mask * fade
+            frame = draw_step(step, t, mask)
+            if previous is not None and fade < 1:
+                last = draw_step(previous, previous["duration"], previous["mask"])
+                frame = cv2.addWeighted(frame, fade, last, 1 - fade, 0)
+            proc.stdin.write(frame.tobytes())
+        previous = step
+    proc.stdin.close()
+    proc.wait()
+    logger.info(f"written: {out}")
+
+
 if __name__ == "__main__":
     experiments = {
         "circle_inclined_video/circle_inclined_video_backward_cw": None,
@@ -512,6 +976,10 @@ if __name__ == "__main__":
         "hill_sideways_video/hill_sideways_video_backward": None,
         "hill_sideways_video/hill_sideways_video_forward_down": None,
         "small_grass_video/small_grass_video_ccw": None,
+    }
+    teaser_files = {
+        "training": "training_approach_cropped.pdf",
+        "deployment": "deployment_integration_cropped.pdf",
     }
 
     ap = argparse.ArgumentParser()
@@ -524,7 +992,16 @@ if __name__ == "__main__":
     ap.add_argument("--end", type=float)
     ap.add_argument("--overlay", action="store_true")
     ap.add_argument("--reencode-web", action="store_true")
+    ap.add_argument("--teaser", action="store_true")
     args = ap.parse_args()
+
+    if args.teaser:
+        teaser_video(
+            os.path.join(args.path, teaser_files["training"]),
+            os.path.join(args.path, teaser_files["deployment"]),
+            os.path.join(args.path, "teaser.mp4"),
+        )
+        sys.exit(0)
 
     for subfolder, offset in experiments.items():
         inputs = find_inputs(args, subfolder)
