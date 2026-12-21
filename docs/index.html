@@ -152,20 +152,18 @@
     <section id="method">
       <h2>Method</h2>
       <p>
-        <!-- Replace with a short method description, and add the overview figure once it is finished. -->
         A diffusion transformer policy predicts a sequence of independent wheel angular velocities from a history of
         proprioceptive observations and the desired base velocity goal. It is trained fully online with off-policy
         reinforcement learning in randomized simulation, using a horizon-tracking replay buffer that turns single-step
         exploration experience into action sequences, and deployed zero-shot on the real robot with CPU-only inference.
       </p>
-      <!-- Replace placeholder.svg with the overview diagrams (SVG for vector drawings, PNG/JPEG if they contain photos or renders). -->
       <figure>
-        <img class="media plot" src="assets/placeholder.svg" alt="Training overview diagram">
-        <figcaption class="caption">Training overview.</figcaption>
+        <img class="media plot" src="assets/training_approach_cropped.svg" alt="Training approach diagram: sequence predictions, mode-specific target action updates, and horizon reconstruction">
+        <figcaption class="caption">Training approach.</figcaption>
       </figure>
-      <figure>
-        <img class="media plot" src="assets/placeholder.svg" alt="Deployment overview diagram">
-        <figcaption class="caption">Deployment overview.</figcaption>
+      <figure class="narrow">
+        <img class="media plot" src="assets/deployment_integration_cropped.svg" alt="Deployment integration diagram: Navigation2 stack, DiTLoCo, and wheel PID controllers">
+        <figcaption class="caption">Deployment integration.</figcaption>
       </figure>
     </section>
 
