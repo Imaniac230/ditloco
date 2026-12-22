@@ -1,6 +1,5 @@
 import argparse
 import glob
-import itertools
 import os
 import re
 import subprocess
@@ -528,30 +527,6 @@ def overlay_video(video, csv, plot_path, offset, out):
     write_video(video, out, canvas.shape[1::-1], compose)
 
 
-def smooth_path(points, iterations=3):
-    """Chaikin corner cutting: a smooth curve through a coarse polyline."""
-    path = np.asarray(points, np.float32)
-    for _ in range(iterations):
-        a, b = path[:-1], path[1:]
-        cut = np.empty((2 * len(a), 2), np.float32)
-        cut[0::2], cut[1::2] = 0.75 * a + 0.25 * b, 0.25 * a + 0.75 * b
-        path = np.vstack([path[:1], cut, path[-1:]])
-    return path
-
-
-def partial_path(path, progress):
-    """The leading part of a path covering a share progress of its length."""
-    steps = np.linalg.norm(np.diff(path, axis=0), axis=1)
-    lengths = np.concatenate([[0.0], np.cumsum(steps)])
-    reach = progress * lengths[-1]
-    k = int(np.searchsorted(lengths, reach, side="right"))
-    if k >= len(path):
-        return path
-    share = (reach - lengths[k - 1]) / max(steps[k - 1], 1e-9)
-    head = path[k - 1] + share * (path[k] - path[k - 1])
-    return np.vstack([path[:k], head])
-
-
 def caption_panel(size, title, text, title_bgr):
     """A white caption panel with a colored bold title and wrapped text."""
     margin_px = 48
@@ -582,110 +557,582 @@ def caption_panel(size, title, text, title_bgr):
     return cv2.cvtColor(np.asarray(panel), cv2.COLOR_RGB2BGR)
 
 
-def flow_group(*paths, cells=(), duration_s=None):
-    """One data flow group of a teaser step: paths drawn together and cells
-    (x0, y0, x1, y1) filled together, over duration_s (default: the
-    teaser's flow group duration)."""
-    return {"paths": list(paths), "cells": list(cells), "duration_s": duration_s}
+def teaser_coordinates():
+    """Diagram coordinates of the teaser flow paths (x, y), cells and
+    highlighted boxes (x0, y0, x1, y1), in pixels of the diagram rendered
+    reference_width_px wide."""
+    # Traced from the vector shapes of the diagram PDFs (pdftocairo SVG
+    # outlines; arrow paths as shortest paths along the stroke ink).
+    return {
+        "trajectory_rows_x": 1240,
+        "robot_to_inputs": [
+            (182, 546),
+            (182, 512),
+            (184, 494),
+            (188, 474),
+            (197, 450),
+            (206, 436),
+            (218, 424),
+            (225, 421),
+            (240, 422),
+            (248, 416),
+            (252, 416),
+        ],
+        "history_cells": [
+            (436, 574, 513, 652),
+            (513, 574, 591, 652),
+            (591, 574, 669, 652),
+        ],
+        "executed_cells": [
+            (591, 870, 669, 948),
+            (669, 870, 746, 948),
+            (746, 870, 824, 948),
+        ],
+        "horizon_row_cells": [
+            (601, 324, 678, 402),
+            (678, 324, 756, 402),
+            (756, 324, 834, 402),
+            (834, 324, 911, 402),
+            (911, 324, 989, 402),
+            (989, 324, 1067, 402),
+        ],
+        "inputs_to_history": [
+            (546, 412),
+            (548, 414),
+            (561, 415),
+            (570, 417),
+            (585, 424),
+            (602, 442),
+            (610, 452),
+            (618, 470),
+            (626, 500),
+            (628, 520),
+            (630, 544),
+            (632, 548),
+            (632, 568),
+        ],
+        "history_to_policy": [
+            (910, 610),
+            (912, 612),
+            (950, 614),
+            (966, 617),
+            (972, 617),
+            (974, 618),
+            (990, 622),
+            (1008, 628),
+            (1027, 639),
+            (1044, 656),
+            (1050, 666),
+            (1054, 676),
+            (1060, 682),
+        ],
+        "policy_to_actions": [
+            (1058, 795),
+            (1056, 820),
+            (1050, 836),
+            (1043, 850),
+            (1038, 858),
+            (1018, 876),
+            (996, 891),
+            (968, 902),
+            (950, 904),
+            (941, 906),
+            (930, 906),
+            (928, 904),
+            (915, 905),
+        ],
+        "actions_to_wheels": [
+            (628, 955),
+            (628, 974),
+            (628, 979),
+            (626, 981),
+            (626, 987),
+            (620, 1005),
+            (620, 1008),
+            (612, 1022),
+            (594, 1040),
+            (588, 1042),
+            (580, 1042),
+            (577, 1044),
+            (562, 1048),
+        ],
+        "wheels_to_robot": [
+            (234, 1050),
+            (217, 1046),
+            (210, 1044),
+            (194, 1030),
+            (188, 1020),
+            (182, 1002),
+            (176, 995),
+            (176, 982),
+            (174, 982),
+            (168, 982),
+        ],
+        "steps_to_buffer": [
+            (714, 494),
+            (716, 480),
+            (728, 468),
+            (740, 464),
+            (750, 462),
+            (792, 456),
+            (812, 451),
+            (820, 444),
+            (820, 438),
+            (830, 428),
+            (832, 425),
+        ],
+        "buffer_to_batch": [
+            (1095, 263),
+            (1172, 263),
+            (1175, 260),
+            (1178, 260),
+            (1180, 263),
+            (1195, 263),
+        ],
+        "modes_to_transitions": [
+            [
+                (1964, 138),
+                (1972, 136),
+                (1978, 128),
+                (1982, 123),
+                (1982, 120),
+                (1986, 113),
+                (1990, 110),
+                (1992, 110),
+                (2006, 95),
+            ],
+            [
+                (1964, 138),
+                (1970, 138),
+                (1980, 148),
+                (1986, 164),
+                (1990, 167),
+                (1992, 167),
+                (2000, 174),
+                (2006, 183),
+            ],
+            [
+                (1964, 357),
+                (1970, 357),
+                (1980, 348),
+                (1987, 322),
+                (2000, 310),
+                (2006, 302),
+            ],
+            [
+                (1964, 357),
+                (1965, 358),
+                (1972, 360),
+                (1988, 377),
+                (1991, 377),
+                (2006, 392),
+            ],
+        ],
+        "transitions_to_q": [
+            [
+                (2263, 94),
+                (2271, 94),
+                (2284, 106),
+                (2287, 114),
+                (2292, 120),
+                (2295, 120),
+                (2310, 134),
+            ],
+            [
+                (2262, 185),
+                (2272, 182),
+                (2280, 175),
+                (2284, 168),
+                (2288, 157),
+                (2293, 152),
+                (2295, 152),
+                (2305, 142),
+                (2310, 134),
+            ],
+            [
+                (2262, 302),
+                (2272, 302),
+                (2282, 313),
+                (2287, 322),
+                (2292, 327),
+                (2295, 327),
+                (2310, 342),
+            ],
+            [
+                (2262, 394),
+                (2272, 391),
+                (2282, 381),
+                (2289, 364),
+                (2293, 360),
+                (2295, 360),
+                (2304, 351),
+                (2310, 342),
+            ],
+        ],
+        "q_to_targets": [
+            [
+                (2386, 135),
+                (2392, 135),
+                (2402, 125),
+                (2406, 112),
+                (2422, 98),
+                (2429, 92),
+            ],
+            [
+                (2386, 135),
+                (2392, 137),
+                (2402, 146),
+                (2408, 162),
+                (2412, 166),
+                (2417, 168),
+                (2428, 179),
+            ],
+            [(2386, 342), (2392, 342), (2402, 332), (2407, 320), (2428, 300)],
+            [
+                (2386, 342),
+                (2388, 344),
+                (2392, 344),
+                (2402, 355),
+                (2408, 370),
+                (2428, 389),
+            ],
+        ],
+        "updates_to_reconstruction": [
+            (1888, 492),
+            (1888, 521),
+            (1886, 524),
+            (1886, 526),
+            (1888, 528),
+            (1888, 545),
+        ],
+        "chained_trajectory_cells": [
+            (1253, 147, 1331, 225),
+            (1331, 147, 1408, 225),
+            (1408, 147, 1486, 225),
+            (1486, 147, 1564, 225),
+            (1564, 147, 1641, 225),
+            (1641, 147, 1719, 225),
+            (1719, 147, 1797, 225),
+            (1797, 147, 1875, 225),
+        ],
+        "first_horizon_cells": [
+            (2067, 713, 2145, 791),
+            (2145, 713, 2223, 791),
+            (2223, 713, 2300, 791),
+            (2300, 713, 2378, 791),
+            (2378, 713, 2456, 791),
+            (2456, 713, 2534, 791),
+        ],
+        "second_horizon_cells": [(2067, 849, 2145, 927), (2145, 849, 2223, 927)],
+        "padding_arrows": [
+            [(2260, 598), (2268, 590), (2274, 588), (2478, 588), (2479, 588)],
+            [(2186, 824), (2196, 820), (2478, 820), (2479, 821)],
+            [(2341, 1061), (2352, 1056), (2479, 1055)],
+        ],
+        "reconstruction_to_batch": [
+            (2035, 875),
+            (2032, 875),
+            (2022, 885),
+            (2016, 909),
+            (2014, 936),
+            (2008, 941),
+            (2008, 950),
+        ],
+        "batch_to_policy": [
+            (1583, 830),
+            (1583, 758),
+            (1582, 754),
+            (1574, 747),
+            (1571, 746),
+            (1151, 746),
+            (1148, 744),
+            (1146, 744),
+            (1144, 745),
+            (1130, 745),
+        ],
+        "goal_to_planner": [
+            (710, 55),
+            (614, 55),
+            (612, 58),
+            (609, 58),
+            (606, 55),
+            (585, 55),
+        ],
+        "planner_to_behavior": [
+            (376, 52),
+            (354, 52),
+            (352, 50),
+            (349, 50),
+            (346, 53),
+            (312, 53),
+            (280, 55),
+            (253, 60),
+            (236, 65),
+            (220, 74),
+            (202, 91),
+            (202, 102),
+            (196, 108),
+            (192, 125),
+        ],
+        "costmaps_to_planner": [
+            (655, 208),
+            (654, 196),
+            (651, 185),
+            (638, 172),
+            (625, 167),
+            (613, 164),
+            (588, 160),
+            (544, 158),
+            (530, 156),
+            (514, 151),
+            (504, 150),
+            (496, 142),
+            (496, 138),
+            (489, 132),
+            (482, 120),
+        ],
+        "behavior_to_mppi": [
+            (190, 440),
+            (194, 456),
+            (194, 462),
+            (200, 468),
+            (202, 472),
+            (223, 493),
+            (236, 500),
+            (255, 506),
+            (274, 510),
+            (296, 513),
+            (346, 514),
+            (349, 518),
+            (352, 518),
+            (355, 514),
+            (378, 514),
+        ],
+        "costmaps_to_mppi": [
+            (656, 353),
+            (654, 374),
+            (652, 378),
+            (638, 392),
+            (620, 398),
+            (554, 406),
+            (524, 408),
+            (492, 413),
+            (484, 417),
+            (476, 425),
+            (476, 430),
+            (468, 438),
+            (462, 454),
+        ],
+        "pose_to_mppi": [
+            (461, 665),
+            (461, 606),
+            (458, 602),
+            (458, 600),
+            (461, 596),
+            (461, 575),
+        ],
+        "mppi_to_goals": [
+            (545, 514),
+            (620, 514),
+            (624, 517),
+            (626, 517),
+            (629, 514),
+            (650, 514),
+        ],
+        "goals_to_ditloco": [
+            (1048, 514),
+            (1125, 514),
+            (1128, 516),
+            (1130, 516),
+            (1133, 514),
+            (1155, 514),
+        ],
+        "proprioception_to_ditloco": [
+            (1277, 665),
+            (1277, 604),
+            (1274, 602),
+            (1274, 598),
+            (1277, 596),
+            (1277, 575),
+        ],
+        "ditloco_to_wheels": [
+            (1400, 514),
+            (1476, 514),
+            (1478, 516),
+            (1482, 516),
+            (1484, 514),
+            (1505, 514),
+        ],
+        "wheels_to_pids": [
+            [
+                (1945, 514),
+                (1952, 511),
+                (1964, 510),
+                (1986, 499),
+                (2004, 480),
+                (2012, 466),
+                (2032, 428),
+                (2044, 408),
+                (2068, 386),
+                (2084, 386),
+                (2095, 378),
+            ],
+            [
+                (1945, 514),
+                (1953, 512),
+                (1970, 512),
+                (1971, 513),
+                (2002, 513),
+                (2036, 508),
+                (2072, 499),
+                (2092, 492),
+                (2125, 478),
+                (2172, 452),
+                (2189, 442),
+                (2206, 435),
+                (2257, 409),
+                (2278, 400),
+                (2302, 392),
+                (2332, 384),
+                (2344, 382),
+                (2352, 382),
+                (2355, 384),
+                (2361, 384),
+                (2373, 382),
+                (2376, 379),
+                (2380, 379),
+            ],
+            [
+                (1945, 514),
+                (1960, 516),
+                (1975, 522),
+                (1988, 531),
+                (1998, 540),
+                (2014, 574),
+                (2034, 638),
+                (2041, 656),
+                (2048, 669),
+                (2068, 689),
+                (2086, 689),
+                (2095, 700),
+            ],
+            [
+                (1945, 514),
+                (1960, 516),
+                (1966, 518),
+                (1992, 518),
+                (2016, 522),
+                (2054, 536),
+                (2057, 540),
+                (2063, 540),
+                (2081, 550),
+                (2090, 552),
+                (2123, 574),
+                (2207, 639),
+                (2250, 666),
+                (2277, 678),
+                (2310, 690),
+                (2338, 695),
+                (2352, 695),
+                (2355, 692),
+                (2363, 692),
+                (2380, 700),
+            ],
+        ],
+        "robot_feedback": [
+            [
+                (2316, 871),
+                (2316, 889),
+                (2304, 902),
+                (1288, 902),
+                (1279, 892),
+                (1277, 886),
+                (1277, 816),
+                (1274, 814),
+                (1274, 810),
+                (1277, 808),
+                (1277, 796),
+            ],
+            [
+                (2316, 871),
+                (2316, 889),
+                (2304, 902),
+                (472, 902),
+                (462, 891),
+                (460, 886),
+                (460, 803),
+                (458, 800),
+                (458, 798),
+                (460, 795),
+                (460, 778),
+            ],
+        ],
+        "sequence_boxes": [(0, 25, 1140, 1108)],
+        "target_update_boxes": [(1199, 0, 2576, 489)],
+        "reconstruction_boxes": [
+            (1199, 495, 2576, 1196),
+            (989, 700, 1127, 792),
+            (1247, 141, 1881, 231),
+        ],
+        "navigation_boxes": [
+            (0, 0, 990, 445),
+            (0, 445, 543, 600),
+            (320, 600, 600, 775),
+        ],
+        "ditloco_boxes": [
+            (543, 452, 1940, 572),
+            (1080, 566, 1476, 785),
+            (1938, 150, 2576, 870),
+        ],
+    }
 
 
 def teaser_steps():
     """The teaser steps: diagram, highlighted boxes, data flow groups (shown
-    one after another), caption title and text, and color. Coordinates are
-    pixels of the diagram rendered reference_width_px wide."""
+    one after another), caption title and text, color, and whether new dots
+    wait at their start (default: yes)."""
     orange_bgr = (40, 90, 240)
     green_bgr = (95, 175, 60)
     blue_bgr = (220, 150, 50)
     nav_orange_bgr = (40, 140, 245)
     purple_bgr = (250, 80, 125)
 
-    robot_to_inputs = [(195, 545), (190, 470), (215, 425), (262, 419)]
     repeat_group_s = 0.6
-    history_cells = [(446, 574, 522, 650), (522, 574, 600, 650), (600, 574, 677, 650)]
-    executed_cells = [(600, 865, 677, 941), (677, 865, 753, 941), (753, 865, 831, 941)]
-    horizon_row_cells = [
-        (x0, 327, x1, 400)
-        for x0, x1 in itertools.pairwise((609, 687, 765, 842, 920, 997, 1075))
-    ]
+    xy = teaser_coordinates()
 
-    inputs_to_history = [(540, 385), (590, 395), (630, 440), (638, 572)]
-    history_to_policy = [(910, 609), (990, 612), (1045, 640), (1060, 682)]
-    policy_to_actions = [(1058, 795), (1050, 860), (990, 900), (915, 905)]
-    actions_to_wheels = [(628, 955), (620, 1010), (595, 1040), (562, 1048)]
-    wheels_to_robot = [(235, 1050), (190, 1040), (170, 1010), (168, 985)]
-    steps_to_buffer = [(713, 495), (720, 450), (770, 430), (832, 425)]
-    buffer_to_batch = [(1095, 263), (1195, 263)]
-    modes_to_transitions = []
-    transitions_to_q = []
-    q_to_targets = []
-    for mode_y, q_y, (y0, y1), (t0, t1) in [
-        (140, 135, (95, 185), (92, 178)),
-        (357, 342, (302, 395), (300, 388)),
-    ]:
-        for y, t in [(y0, t0), (y1, t1)]:
-            modes_to_transitions.append(
-                [(1960, mode_y), (1990, (mode_y + y) / 2), (2010, y)]
-            )
-            transitions_to_q.append([(2262, y), (2300, (y + q_y) / 2), (2318, q_y)])
-            q_to_targets.append([(2368, q_y), (2400, (q_y + t) / 2), (2430, t)])
-    updates_to_reconstruction = [(1888, 492), (1888, 545)]
-    chained_trajectory_edges_x = (1254, 1330, 1405, 1483, 1559, 1637, 1712, 1790, 1865)
-    chained_trajectory_cells = [
-        (x0, 151, x1, 227) for x0, x1 in itertools.pairwise(chained_trajectory_edges_x)
-    ]
-    reconstruction_edges_x = (2060, 2136, 2213, 2289, 2365, 2442, 2518)
-    first_horizon_cells = [
-        (x0, 712, x1, 787) for x0, x1 in itertools.pairwise(reconstruction_edges_x)
-    ]
-    second_horizon_cells = [
-        (x0, 842, x1, 920) for x0, x1 in itertools.pairwise(reconstruction_edges_x[:3])
-    ]
-    padding_arrows = [
-        [(2254, 597), (2479, 597)],
-        [(2181, 849), (2479, 849)],
-        [(2335, 1055), (2479, 1055)],
-    ]
-    reconstruction_to_batch = [(2030, 850), (2005, 880), (1995, 920), (1990, 950)]
-    batch_to_policy = [(1583, 830), (1583, 760), (1583, 745), (1568, 745), (1130, 745)]
+    def continued(path, via=()):
+        """A flow path whose dot comes from the previous group's dot, through
+        the diagram element connecting them (straight, or over the via
+        points), instead of starting anew."""
+        return {"continued": path, "via": list(via)}
 
-    goal_to_planner = [(712, 55), (585, 55)]
-    planner_to_behavior = [(377, 52), (260, 52), (205, 75), (192, 125)]
-    costmaps_to_planner = [(655, 208), (648, 170), (600, 158), (500, 150), (482, 120)]
-    behavior_to_mppi = [(190, 440), (205, 495), (260, 514), (378, 514)]
-    costmaps_to_mppi = [(657, 352), (650, 395), (560, 405), (475, 415), (462, 455)]
-    pose_to_mppi = [(461, 665), (461, 575)]
-    mppi_to_goals = [(545, 514), (650, 514)]
-    goals_to_ditloco = [(1048, 514), (1155, 514)]
-    proprioception_to_ditloco = [(1277, 665), (1277, 575)]
-    ditloco_to_wheels = [(1400, 514), (1505, 514)]
-    wheels_to_pids = [
-        [(1945, 514), (2010, 490), (2040, 420), (2095, 378)],
-        [(1945, 514), (2060, 480), (2178, 446), (2305, 395), (2380, 380)],
-        [(1945, 514), (2010, 540), (2040, 610), (2095, 700)],
-        [(1945, 514), (2060, 545), (2178, 573), (2305, 665), (2380, 700)],
-    ]
-    robot_feedback = [
-        [
-            (2316, 865),
-            (2316, 890),
-            (2316, 902),
-            (2300, 902),
-            (1293, 902),
-            (1277, 902),
-            (1277, 890),
-            (1277, 796),
-        ],
-        [
-            (2316, 865),
-            (2316, 890),
-            (2316, 902),
-            (2300, 902),
-            (476, 902),
-            (460, 902),
-            (460, 890),
-            (460, 778),
-        ],
-    ]
+    def flow_group(*paths, cells=(), duration_s=None):
+        """One data flow group: paths drawn together (each with a new dot at
+        its start, unless continued) and cells (x0, y0, x1, y1) filled
+        together, over duration_s (default: the teaser's flow group
+        duration)."""
+        return {"paths": list(paths), "cells": list(cells), "duration_s": duration_s}
+
+    def middle(cell):
+        x0, y0, x1, y1 = cell
+        return ((x0 + x1) / 2, (y0 + y1) / 2)
+
+    history_through_window = continued(
+        xy["history_to_policy"], via=[middle(xy["history_cells"][-1])]
+    )
+    actions_through_window = continued(
+        xy["actions_to_wheels"], via=[middle(xy["executed_cells"][0])]
+    )
+
+    goals_through_ditloco = continued(
+        xy["ditloco_to_wheels"], via=[xy["goals_to_ditloco"][-1]]
+    )
+    goal_through_planner = continued(
+        xy["planner_to_behavior"], via=[xy["goal_to_planner"][-1]]
+    )
+
+    def between_trajectories(path):
+        return continued(path, via=[(xy["trajectory_rows_x"], path[0][1])])
 
     return [
         {
@@ -699,35 +1146,35 @@ def teaser_steps():
         },
         {
             "diagram": "training",
-            "boxes": [(0, 25, 1140, 1105)],
+            "boxes": xy["sequence_boxes"],
             "flows": [
-                # First prediction: the new observation is appended to the
-                # history, the whole history conditions the prediction, and
-                # the first F predicted actions are executed and stored.
-                flow_group(robot_to_inputs),
-                flow_group(inputs_to_history, cells=history_cells[-1:]),
-                flow_group(cells=history_cells),
-                flow_group(history_to_policy),
-                flow_group(policy_to_actions),
-                flow_group(cells=executed_cells),
-                flow_group(actions_to_wheels),
-                flow_group(wheels_to_robot),
-                flow_group(steps_to_buffer, cells=horizon_row_cells[:3]),
-                # Second prediction completes the horizon of P steps.
+                # First prediction.
+                flow_group(xy["robot_to_inputs"]),
+                flow_group(
+                    continued(xy["inputs_to_history"]), cells=xy["history_cells"][-1:]
+                ),
+                flow_group(cells=xy["history_cells"]),
+                flow_group(history_through_window),
+                flow_group(continued(xy["policy_to_actions"])),
+                flow_group(cells=xy["executed_cells"]),
+                flow_group(actions_through_window),
+                flow_group(continued(xy["wheels_to_robot"])),
+                flow_group(xy["steps_to_buffer"], cells=xy["horizon_row_cells"][:3]),
+                # Second prediction.
+                flow_group(xy["robot_to_inputs"], duration_s=repeat_group_s),
                 *[
                     flow_group(path, duration_s=repeat_group_s)
                     for path in [
-                        robot_to_inputs,
-                        inputs_to_history,
-                        history_to_policy,
-                        policy_to_actions,
-                        actions_to_wheels,
-                        wheels_to_robot,
+                        continued(xy["inputs_to_history"]),
+                        history_through_window,
+                        continued(xy["policy_to_actions"]),
+                        actions_through_window,
+                        continued(xy["wheels_to_robot"]),
                     ]
                 ],
                 flow_group(
-                    steps_to_buffer,
-                    cells=horizon_row_cells[3:],
+                    xy["steps_to_buffer"],
+                    cells=xy["horizon_row_cells"][3:],
                     duration_s=repeat_group_s,
                 ),
             ],
@@ -740,12 +1187,12 @@ def teaser_steps():
         },
         {
             "diagram": "training",
-            "boxes": [(1200, 0, 2576, 487)],
+            "boxes": xy["target_update_boxes"],
             "flows": [
-                flow_group(buffer_to_batch),
-                flow_group(*modes_to_transitions),
-                flow_group(*transitions_to_q),
-                flow_group(*q_to_targets),
+                flow_group(xy["buffer_to_batch"]),
+                flow_group(*map(between_trajectories, xy["modes_to_transitions"])),
+                flow_group(*map(continued, xy["transitions_to_q"])),
+                flow_group(*map(continued, xy["q_to_targets"])),
             ],
             "title": "2 · Mode-specific target action updates",
             "text": "Successful trajectories are clustered into behavior modes. "
@@ -755,20 +1202,19 @@ def teaser_steps():
         },
         {
             "diagram": "training",
-            "boxes": [
-                (1200, 500, 2576, 1196),
-                (980, 680, 1140, 810),
-                (1235, 140, 1885, 238),
-            ],
+            "boxes": xy["reconstruction_boxes"],
             "flows": [
-                flow_group(updates_to_reconstruction),
-                # The trajectory chaining horizons 7 and 8 is split into two
-                # independent horizons.
-                flow_group(cells=chained_trajectory_cells[:6] + first_horizon_cells),
-                flow_group(cells=chained_trajectory_cells[6:] + second_horizon_cells),
-                flow_group(*padding_arrows),
-                flow_group(reconstruction_to_batch),
-                flow_group(batch_to_policy),
+                flow_group(xy["updates_to_reconstruction"]),
+                flow_group(
+                    cells=xy["chained_trajectory_cells"][:6] + xy["first_horizon_cells"]
+                ),
+                flow_group(
+                    cells=xy["chained_trajectory_cells"][6:]
+                    + xy["second_horizon_cells"]
+                ),
+                flow_group(*xy["padding_arrows"]),
+                flow_group(xy["reconstruction_to_batch"]),
+                flow_group(xy["batch_to_policy"]),
             ],
             "title": "3 · Horizon reconstruction",
             "text": "Causal horizons are rebuilt with the updated target actions: "
@@ -779,11 +1225,16 @@ def teaser_steps():
         },
         {
             "diagram": "deployment",
-            "boxes": [(0, 0, 990, 440), (0, 440, 600, 780)],
+            "new_dots_wait": False,
+            "boxes": xy["navigation_boxes"],
             "flows": [
-                flow_group(goal_to_planner),
-                flow_group(planner_to_behavior, costmaps_to_planner),
-                flow_group(behavior_to_mppi, costmaps_to_mppi, pose_to_mppi),
+                flow_group(xy["goal_to_planner"], xy["costmaps_to_planner"]),
+                flow_group(goal_through_planner),
+                flow_group(
+                    continued(xy["behavior_to_mppi"]),
+                    xy["costmaps_to_mppi"],
+                    xy["pose_to_mppi"],
+                ),
             ],
             "title": "Deployment · Navigation",
             "text": "Navigation2 plans a global path to the goal pose with Theta*, "
@@ -792,12 +1243,15 @@ def teaser_steps():
         },
         {
             "diagram": "deployment",
-            "boxes": [(600, 455, 1950, 790), (1950, 150, 2576, 870)],
+            "new_dots_wait": False,
+            "boxes": xy["ditloco_boxes"],
             "flows": [
-                flow_group(mppi_to_goals),
-                flow_group(goals_to_ditloco, proprioception_to_ditloco),
-                flow_group(ditloco_to_wheels),
-                flow_group(*wheels_to_pids),
+                flow_group(xy["mppi_to_goals"]),
+                flow_group(
+                    continued(xy["goals_to_ditloco"]), xy["proprioception_to_ditloco"]
+                ),
+                flow_group(goals_through_ditloco),
+                flow_group(*map(continued, xy["wheels_to_pids"])),
             ],
             "title": "Deployment · DiTLoCo",
             "text": "DiTLoCo turns the base velocity goals and proprioception into "
@@ -806,8 +1260,9 @@ def teaser_steps():
         },
         {
             "diagram": "deployment",
+            "new_dots_wait": False,
             "boxes": None,
-            "flows": [flow_group(*robot_feedback)],
+            "flows": [flow_group(*xy["robot_feedback"])],
             "title": "Deployment · Real robot",
             "text": "Trained only in simulation and deployed zero-shot, with "
             "CPU-only inference on the robot.",
@@ -830,6 +1285,7 @@ def teaser_video(training_pdf, deployment_pdf, out):
     box_edge_blur_px = 41
     transition_s = 0.6
     flow_group_s = 1.3
+    new_dot_wait_s = 0.4
     step_hold_s = 1.8
     overview_hold_s = 3.0
     flow_width_px = 5
@@ -856,9 +1312,48 @@ def teaser_video(training_pdf, deployment_pdf, out):
         scale = image.shape[1] / reference_width_px
         diagrams[name] = (canvas.astype(np.float32), dimmed, x0, y0, scale)
 
-    def to_frame(name, points):
+    def smooth_path(points, iterations=3):
+        """Chaikin corner cutting: a smooth curve through a coarse polyline."""
+        path = np.asarray(points, np.float32)
+        for _ in range(iterations):
+            a, b = path[:-1], path[1:]
+            cut = np.empty((2 * len(a), 2), np.float32)
+            cut[0::2], cut[1::2] = 0.75 * a + 0.25 * b, 0.25 * a + 0.75 * b
+            path = np.vstack([path[:1], cut, path[-1:]])
+        return path
+
+    def dot_track(lead, path):
+        """The way of a flow dot: along the lead points (from where the previous
+        dot ended; none for a new dot) to the path start, then along the path,
+        which is drawn as a line."""
+        full = np.vstack([*lead, path]).astype(np.float32) if lead else path
+        lengths = np.linalg.norm(np.diff(full, axis=0), axis=1)
+        lead_length = float(lengths[: len(lead)].sum())
+        line_length = float(lengths[len(lead) :].sum())
+        return {
+            "path": full,
+            "length": lead_length + line_length,
+            "lead_length": lead_length,
+            "line": path,
+            "line_length": line_length,
+        }
+
+    def partial_path(path, progress):
+        """The leading part of a path covering a share progress of its length."""
+        steps = np.linalg.norm(np.diff(path, axis=0), axis=1)
+        lengths = np.concatenate([[0.0], np.cumsum(steps)])
+        reach = progress * lengths[-1]
+        k = int(np.searchsorted(lengths, reach, side="right"))
+        if k >= len(path):
+            return path
+        share = (reach - lengths[k - 1]) / max(steps[k - 1], 1e-9)
+        head = path[k - 1] + share * (path[k] - path[k - 1])
+        return np.vstack([path[:k], head])
+
+    def to_frame(name, points, smooth=True):
         _, _, x0, y0, scale = diagrams[name]
-        return smooth_path([(x0 + x * scale, y0 + y * scale) for x, y in points])
+        points = [(x0 + x * scale, y0 + y * scale) for x, y in points]
+        return smooth_path(points) if smooth else np.array(points, np.float32)
 
     def cell_to_frame(name, cell):
         _, _, x0, y0, scale = diagrams[name]
@@ -889,11 +1384,34 @@ def teaser_video(training_pdf, deployment_pdf, out):
     steps = teaser_steps()
     for step in steps:
         step["mask"] = highlight(step["diagram"], step["boxes"])
-        start = transition_s
+        # A continued path's dot comes from the nearest dot of the previous
+        # group with paths; other paths start a new dot. Groups that only fill
+        # cells leave the dots where they are.
+        start, ends = transition_s, []
         for group in step["flows"]:
-            group["paths"] = [to_frame(step["diagram"], p) for p in group["paths"]]
             group["cells"] = [cell_to_frame(step["diagram"], c) for c in group["cells"]]
-            group["duration_s"] = group["duration_s"] or flow_group_s
+            group["tracks"] = []
+            for path in group["paths"]:
+                lead = []
+                if isinstance(path, dict):
+                    via = to_frame(step["diagram"], path["via"], smooth=False)
+                    path = to_frame(step["diagram"], path["continued"])
+                    if ends:
+                        first = via[0] if len(via) else path[0]
+                        nearest = min(ends, key=lambda e: np.linalg.norm(e - first))
+                        lead = [nearest, *via]
+                else:
+                    path = to_frame(step["diagram"], path)
+                group["tracks"].append(dot_track(lead, path))
+            if group["tracks"]:
+                ends = [track["path"][-1] for track in group["tracks"]]
+            # New dots wait briefly at their start before moving.
+            new_dot = any(track["lead_length"] == 0 for track in group["tracks"])
+            waits = new_dot and step.get("new_dots_wait", True)
+            group["wait_s"] = new_dot_wait_s if waits else 0.0
+            group["duration_s"] = (group["duration_s"] or flow_group_s) + group[
+                "wait_s"
+            ]
             group["start_s"], start = start, start + group["duration_s"]
         step["caption"] = caption_panel(
             (W, caption_height_px), step["title"], step["text"], step["color"]
@@ -908,7 +1426,10 @@ def teaser_video(training_pdf, deployment_pdf, out):
             "caption"
         ]
         progresses = [
-            np.clip((t - g["start_s"]) / g["duration_s"], 0, 1) for g in step["flows"]
+            np.clip(
+                (t - g["start_s"] - g["wait_s"]) / (g["duration_s"] - g["wait_s"]), 0, 1
+            )
+            for g in step["flows"]
         ]
         for group, progress in zip(step["flows"], progresses):
             for cx0, cy0, cx1, cy1 in group["cells"]:
@@ -918,22 +1439,32 @@ def teaser_video(training_pdf, deployment_pdf, out):
                     + np.array(step["color"], np.float32) * opacity
                 )
         frame = frame.astype(np.uint8)
-        lines, dots = frame.copy(), []
+        lines, current = frame.copy(), None
         for group, progress in zip(step["flows"], progresses):
-            if progress <= 0:
+            if t < group["start_s"] or not group["tracks"]:
                 continue
-            for path in group["paths"]:
-                drawn = partial_path(path, progress)
+            current = (group, progress)
+            for track in group["tracks"]:
+                reach = progress * track["length"] - track["lead_length"]
+                share = np.clip(reach / track["line_length"], 0, 1)
+                if share <= 0:
+                    continue
                 cv2.polylines(
                     lines,
-                    [np.round(drawn).astype(np.int32)],
+                    [np.round(partial_path(track["line"], share)).astype(np.int32)],
                     False,
                     step["color"],
                     flow_width_px,
                     cv2.LINE_AA,
                 )
-                if progress < 1:
-                    dots.append(tuple(np.round(drawn[-1]).astype(int)))
+        # The dots of the latest started group, kept at their ends until the
+        # next group moves them on.
+        dots = []
+        if current is not None:
+            group, progress = current
+            for track in group["tracks"]:
+                head = partial_path(track["path"], progress)[-1]
+                dots.append(tuple(np.round(head).astype(int)))
         frame = cv2.addWeighted(
             lines, flow_line_opacity, frame, 1 - flow_line_opacity, 0
         )
